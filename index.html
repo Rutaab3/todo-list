@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>  Todo</title>
+<title>TikTok Todo</title>
 
 <!-- Bootstrap 5 -->
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
@@ -320,7 +320,8 @@
     transition: all .15s; line-height: 1;
   }
   .action-btn:hover { border-color: var(--tt-subtle); color: var(--tt-text); }
-  .action-btn.del:hover { border-color: var(--tt-accent); color: var(--tt-accent); }
+  .action-btn.del:hover  { border-color: var(--tt-accent); color: var(--tt-accent); }
+  .action-btn.edit:hover { border-color: var(--tt-accent2); color: var(--tt-accent2); }
 
   /* expanded panel */
   .task-expanded {
@@ -435,7 +436,11 @@
   }
   .btn-tt-ghost:hover { border-color: var(--tt-subtle); color: var(--tt-text); }
 
-  /* subtask builder */
+  /* modal backdrop */
+  .modal-backdrop { background: #000; }
+  .modal-backdrop.show { opacity: .7; }
+
+  /* sub builder item */
   .sub-builder-item {
     display: flex; align-items: center; gap: 6px;
     margin-bottom: 5px;
@@ -550,6 +555,53 @@
   </div><!-- end body-wrap -->
 </div><!-- end app -->
 
+<!-- ── EDIT TASK MODAL ── -->
+<div class="modal fade" id="editModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content" style="background:var(--tt-surface);border:1px solid var(--tt-border);border-radius:12px;">
+      <div class="modal-header" style="border-bottom:1px solid var(--tt-border);padding:14px 18px;">
+        <h6 class="modal-title font-syne" style="color:var(--tt-text);font-weight:600;font-size:15px;">Edit Task</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" style="filter:invert(1) brightness(.5);"></button>
+      </div>
+      <div class="modal-body" style="padding:16px 18px;">
+
+        <label class="form-label-sm">Title</label>
+        <input id="edit-title" class="tt-input w-100 mb-3" style="font-weight:500;font-size:14px;" placeholder="Task title…" />
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <div style="flex:1;min-width:130px;">
+            <label class="form-label-sm">Priority</label>
+            <select id="edit-pri" class="tt-select w-100">
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:130px;">
+            <label class="form-label-sm">Due date</label>
+            <input type="date" id="edit-date" class="tt-select w-100" />
+          </div>
+        </div>
+
+        <label class="form-label-sm">Tags <span style="text-transform:none;letter-spacing:0;font-weight:400;">(comma-separated)</span></label>
+        <input id="edit-tags" class="tt-input w-100 mb-3" placeholder="video, content, …" />
+
+        <label class="form-label-sm">Notes</label>
+        <textarea id="edit-notes" class="tt-input w-100 mb-3" rows="3" style="resize:vertical;line-height:1.55;" placeholder="Notes…"></textarea>
+
+        <label class="form-label-sm">Subtasks</label>
+        <div id="edit-subtasks-list" class="mb-2"></div>
+        <input id="edit-sub-input" class="tt-input w-100" placeholder="Add subtask (press Enter)…" style="font-size:13px;" />
+
+      </div>
+      <div class="modal-footer" style="border-top:1px solid var(--tt-border);padding:12px 18px;">
+        <button class="btn-tt-ghost" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn-tt" id="save-edit-btn">Save changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Bootstrap JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
@@ -568,7 +620,7 @@ const PRI = {
 const INIT = {
   activeProjectId: "p1",
   projects: [{
-    id: "p1", name: "  Furniture Promo", colorIdx: 0,
+    id: "p1", name: "TikTok Furniture Promo", colorIdx: 0,
     tasks: [
       { id:"t1", title:"Make the Video", completed:false, priority:"high", dueDate:"", notes:'15–30 sec. Hook in first 3 sec (e.g. "Cheap UK sofa for small flats?"). Speak naturally: "furniture UK", "sofa Glasgow". Use trending calm music.', tags:["video","content"],
         subtasks:[mk("Keep video 15–30 seconds"),mk("Hook within first 3 seconds"),mk("Clear shots + on-screen text with keywords"),mk('Speak naturally: "sofa Glasgow", "furniture UK"'),mk("Add trending calm music")], createdAt:Date.now() },
@@ -592,7 +644,7 @@ let filterStatus = "all";
 let filterPri    = "all";
 let filterSort   = "manual";
 let searchQ      = "";
-let expandedIds  = {};
+let expandedIds  = {};   // false = collapsed; undefined/true = open by default
 let newSubtasks  = [];
 
 // ── PERSISTENCE ───────────────────────────────────────
@@ -773,7 +825,7 @@ function taskListHTML() {
     return `<div class="empty-state"><i class="bi bi-inbox" style="font-size:28px;display:block;margin-bottom:10px;"></i>${msg}</div>`;
   }
   return ts.map(task => {
-    const isExp    = !!expandedIds[task.id];
+    const isExp    = expandedIds[task.id] !== false;
     const subDone  = task.subtasks.filter(s => s.completed).length;
     const subTotal = task.subtasks.length;
     const subPct   = subTotal > 0 ? Math.round((subDone / subTotal) * 100) : 0;
@@ -830,7 +882,8 @@ function taskListHTML() {
             ${subTotal > 0
               ? `<button class="action-btn" data-expand="${task.id}">${isExp ? "▲" : "▼"}</button>`
               : ""}
-            <button class="action-btn del" data-delete="${task.id}">✕</button>
+            <button class="action-btn edit" data-edit="${task.id}" title="Edit task"><i class="bi bi-pencil"></i></button>
+            <button class="action-btn del" data-delete="${task.id}" title="Delete task">✕</button>
           </div>
         </div>
         ${expandedHTML}
@@ -904,12 +957,17 @@ function render() {
   document.querySelectorAll("[data-expand]").forEach(btn =>
     btn.addEventListener("click", () => {
       const id = btn.dataset.expand;
-      expandedIds[id] = !expandedIds[id];
+      // default is open (undefined = open), so toggle: open→false, false→delete(open)
+      if (expandedIds[id] === false) delete expandedIds[id];
+      else expandedIds[id] = false;
       render();
     }));
 
   document.querySelectorAll("[data-delete]").forEach(btn =>
     btn.addEventListener("click", () => deleteTask(btn.dataset.delete)));
+
+  document.querySelectorAll("[data-edit]").forEach(btn =>
+    btn.addEventListener("click", () => openEditModal(btn.dataset.edit)));
 
   document.querySelectorAll("[data-toggle-sub]").forEach(row =>
     row.addEventListener("click", () => toggleSub(row.dataset.toggleSub, row.dataset.sub)));
@@ -980,6 +1038,84 @@ document.getElementById("new-sub-input").addEventListener("keydown", e => {
       renderSubList();
     }
   }
+});
+
+function editTask(id, updates) {
+  const proj = activeProject();
+  proj.tasks = proj.tasks.map(t => t.id === id ? { ...t, ...updates } : t);
+  save(); render();
+}
+
+// ── EDIT MODAL ────────────────────────────────────────
+let editingTaskId = null;
+let editSubtasks  = [];
+const editModalEl = document.getElementById("editModal");
+const editModal   = new bootstrap.Modal(editModalEl);
+
+function openEditModal(taskId) {
+  const proj = activeProject();
+  const task = proj.tasks.find(t => t.id === taskId);
+  if (!task) return;
+  editingTaskId = taskId;
+  editSubtasks  = task.subtasks.map(s => ({ ...s }));
+
+  document.getElementById("edit-title").value = task.title;
+  document.getElementById("edit-pri").value   = task.priority;
+  document.getElementById("edit-date").value  = task.dueDate || "";
+  document.getElementById("edit-tags").value  = (task.tags||[]).join(", ");
+  document.getElementById("edit-notes").value = task.notes || "";
+  document.getElementById("edit-sub-input").value = "";
+  renderEditSubList();
+  editModal.show();
+}
+
+function renderEditSubList() {
+  const list = document.getElementById("edit-subtasks-list");
+  list.innerHTML = editSubtasks.map((s, i) => `
+    <div class="sub-builder-item">
+      <div class="sub-check${s.completed ? " checked" : ""}"
+        style="flex-shrink:0;width:15px;height:15px;cursor:pointer;" data-edit-sub-toggle="${i}">
+        ${s.completed ? checkSVG(8) : ""}
+      </div>
+      <span style="flex:1;font-size:13px;color:${s.completed ? "var(--tt-subtle)" : "var(--tt-muted)"};
+        text-decoration:${s.completed ? "line-through" : "none"};">${esc(s.title)}</span>
+      <button class="sub-remove" data-edit-rm="${i}">✕</button>
+    </div>`).join("");
+  list.querySelectorAll("[data-edit-rm]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      editSubtasks.splice(+btn.dataset.editRm, 1);
+      renderEditSubList();
+    }));
+  list.querySelectorAll("[data-edit-sub-toggle]").forEach(box =>
+    box.addEventListener("click", () => {
+      const i = +box.dataset.editSubToggle;
+      editSubtasks[i].completed = !editSubtasks[i].completed;
+      renderEditSubList();
+    }));
+}
+
+document.getElementById("edit-sub-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    const val = e.target.value.trim();
+    if (val) {
+      editSubtasks.push({ id: uid(), title: val, completed: false });
+      e.target.value = "";
+      renderEditSubList();
+    }
+  }
+});
+
+document.getElementById("save-edit-btn").addEventListener("click", () => {
+  if (!editingTaskId) return;
+  editTask(editingTaskId, {
+    title:    document.getElementById("edit-title").value.trim(),
+    priority: document.getElementById("edit-pri").value,
+    dueDate:  document.getElementById("edit-date").value,
+    tags:     document.getElementById("edit-tags").value.split(",").map(t => t.trim()).filter(Boolean),
+    notes:    document.getElementById("edit-notes").value.trim(),
+    subtasks: editSubtasks,
+  });
+  editModal.hide();
 });
 
 // ── FILTERS ───────────────────────────────────────────
